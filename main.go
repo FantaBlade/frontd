@@ -346,7 +346,7 @@ func backendAddrDecrypt(key []byte) ([]byte, error) {
 	}
 
 	// Try to decrypt it (AES)
-	addr, err := _Aes256CBC.DecryptBytes(_SecretPassphase, key, openssl.DigestMD5Sum)
+	addr, err := _Aes256CBC.DecryptBytes(_SecretPassphase, key, openssl.BytesToKeyMD5)
 	if err != nil {
 		return nil, err
 	}

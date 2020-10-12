@@ -6,7 +6,8 @@ WORKDIR /go/src/github.com/FantaBlade/frontd
 # Copy the local package files to the container's workspace.
 COPY . /go/src/github.com/FantaBlade/frontd
 
-RUN go get . \
+RUN apk add --no-cache git \
+    && go get . \
     && go install
 
 FROM alpine:latest
