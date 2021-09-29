@@ -7,6 +7,7 @@ WORKDIR /go/src/github.com/FantaBlade/frontd
 COPY . /go/src/github.com/FantaBlade/frontd
 
 RUN apk add --no-cache git \
+    && export GO111MODULE=off \
     && go get . \
     && go install
 
