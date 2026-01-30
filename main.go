@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,7 +22,7 @@ import (
 
 	_ "net/http/pprof"
 
-	"github.com/FantaBlade/frontd/go-openssl"
+	"github.com/Luzifer/go-openssl/v4"
 )
 
 const (
@@ -39,6 +40,9 @@ var (
 
 var (
 	_SecretPassphase string
+	_Md              string // 使用的秘钥生成算法
+	_Pbkdf2          bool
+	_CredsGenerator  openssl.CredsGenerator
 	_Aes256CBC       = openssl.New()
 )
 
@@ -70,6 +74,9 @@ func main() {
 	}
 
 	_SecretPassphase = os.Getenv("SECRET")
+	_Md = os.Getenv("MD")
+	_Pbkdf2 = strings.ToUpper(os.Getenv("PBKDF2")) == "TRUE"
+	_CredsGenerator = md2CredsGenerator(_Pbkdf2, _Md)
 
 	mhs, err := strconv.Atoi(os.Getenv("MAX_HTTP_HEADER_SIZE"))
 	if err == nil && mhs > _minHTTPHeaderSize {
@@ -113,7 +120,7 @@ func listenAndServe() {
 	for {
 		conn, err := l.Accept()
 		if err != nil {
-			if ne, ok := err.(net.Error); ok && ne.Temporary() {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
 				if tempDelay == 0 {
 					tempDelay = 5 * time.Millisecond
 				} else {
@@ -324,16 +331,74 @@ func tunneling(addr string, rdr *bufio.Reader, c net.Conn, header *bytes.Buffer,
 	return nil
 }
 
-func dialTimeout(network, address string, timeout time.Duration) (conn net.Conn, err error) {
-	m := int(timeout / time.Second)
-	for i := 0; i < m; i++ {
-		conn, err = net.DialTimeout(network, address, timeout)
-		if err == nil || !strings.Contains(err.Error(), "can't assign requested address") {
-			break
+func dialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	deadline := time.Now().Add(timeout)
+	var lastErr error
+
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, context.DeadlineExceeded
 		}
-		time.Sleep(time.Second)
+
+		conn, err := net.DialTimeout(network, address, remaining)
+		if err == nil {
+			return conn, nil
+		}
+
+		lastErr = err
+
+		// 只对“地址不可用”这种错误重试
+		var opErr *net.OpError
+		if errors.As(err, &opErr) {
+			if sysErr, ok := opErr.Err.(*os.SyscallError); ok {
+				if sysErr.Err == syscall.EADDRNOTAVAIL {
+					time.Sleep(time.Second)
+					continue
+				}
+			}
+		}
+
+		// 其他错误直接返回
+		return nil, err
 	}
-	return
+}
+
+var bytesToKeyMap = map[string]openssl.CredsGenerator{
+	"md5":    openssl.BytesToKeyMD5,
+	"sha1":   openssl.BytesToKeySHA1,
+	"sha256": openssl.BytesToKeySHA256,
+	"sha384": openssl.BytesToKeySHA384,
+	"sha512": openssl.BytesToKeySHA512,
+}
+
+var pbkdf2Map = map[string]openssl.CredsGenerator{
+	"md5":    openssl.PBKDF2MD5,
+	"sha1":   openssl.PBKDF2SHA1,
+	"sha256": openssl.PBKDF2SHA256,
+	"sha384": openssl.PBKDF2SHA384,
+	"sha512": openssl.PBKDF2SHA512,
+}
+
+func md2CredsGenerator(pbkdf2 bool, md string) openssl.CredsGenerator {
+	md = strings.ToLower(md)
+
+	if pbkdf2 {
+		if gen, ok := pbkdf2Map[md]; ok {
+			return gen
+		}
+		// 安全默认，且与现代 openssl 行为一致
+		return openssl.PBKDF2SHA256
+	}
+
+	if gen, ok := bytesToKeyMap[md]; ok {
+		return gen
+	}
+	// 兼容性考虑，默认MD5
+	return openssl.BytesToKeyMD5
 }
 
 func backendAddrDecrypt(key []byte) ([]byte, error) {
@@ -346,7 +411,7 @@ func backendAddrDecrypt(key []byte) ([]byte, error) {
 	}
 
 	// Try to decrypt it (AES)
-	addr, err := _Aes256CBC.DecryptBytes(_SecretPassphase, key, openssl.BytesToKeyMD5)
+	addr, err := _Aes256CBC.DecryptBytes(_SecretPassphase, key, _CredsGenerator)
 	if err != nil {
 		return nil, err
 	}

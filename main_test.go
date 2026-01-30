@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"log"
 	"math/rand"
 	"net"
@@ -17,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/FantaBlade/frontd/go-openssl"
+	"github.com/Luzifer/go-openssl/v4"
 	"github.com/libp2p/go-reuseport"
 	"golang.org/x/net/websocket"
 )
@@ -29,6 +28,7 @@ var (
 	_websocketServerAddr = []byte("127.0.0.1:62866")
 	_expectAESCiphertext = []byte("U2FsdGVkX19KIJ9OQJKT/yHGMrS+5SsBAAjetomptQ0=")
 	_secret              = "p0S8rX680*48"
+	_md                  = "md5"
 	_defaultFrontdAddr   = "127.0.0.1:" + strconv.Itoa(_DefaultPort)
 )
 
@@ -51,6 +51,7 @@ func TestMain(m *testing.M) {
 
 	// start frontd
 	os.Setenv("SECRET", string(_secret))
+	os.Setenv("MD", string(_md))
 	os.Setenv("BACKEND_TIMEOUT", "1")
 	os.Setenv("MAX_HTTP_HEADER_SIZE", "1024")
 	os.Setenv("PPROF_PORT", "62867")
@@ -142,12 +143,12 @@ func TestHTTPServer(t *testing.T) {
 
 func encrypt(passphrase string, plaintext []byte) ([]byte, error) {
 	o := openssl.New()
-	return o.EncryptBytes(passphrase, plaintext, openssl.DigestMD5Sum)
+	return o.EncryptBytes(passphrase, plaintext, _CredsGenerator)
 }
 
 func decrypt(passphrase string, plaintext []byte) ([]byte, error) {
 	o := openssl.New()
-	return o.DecryptBytes(passphrase, plaintext, openssl.DigestMD5Sum)
+	return o.DecryptBytes(passphrase, plaintext, _CredsGenerator)
 }
 
 func testHTTPServer(hdrs map[string]string, expected string) {
@@ -161,12 +162,12 @@ func testHTTPServer(hdrs map[string]string, expected string) {
 		panic(err)
 	}
 
-	b, err := ioutil.ReadAll(res.Body)
+	b, err := io.ReadAll(res.Body)
 	if err != nil {
 		panic(err)
 	}
 
-	if !bytes.HasPrefix(b, []byte("OK127.0.0.1")) {
+	if !bytes.HasPrefix(b, []byte(expected)) {
 		panic(fmt.Errorf("http reply not match: %s", string(b)))
 	}
 }
@@ -342,7 +343,7 @@ func TestDecryptError(*testing.T) {
 }
 
 func TestBackendTimeout(*testing.T) {
-	b, err := encrypt(_secret, []byte("8.8.8.8:80"))
+	b, err := encrypt(_secret, []byte("192.168.255.255:80"))
 	if err != nil {
 		panic(err)
 	}

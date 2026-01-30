@@ -38,7 +38,8 @@ forked from [xindong/frontd](https://github.com/xindong/frontd)
 ## 部署服务端
 
 1. 通过环境变量 `SECRET` 设置解密用的秘钥
-2. 可以使用官方 Docker 镜像 [`fantablade/frontd`](https://hub.docker.com/r/fantablade/frontd)
+2. 通过环境变量 `PBKDF2` 和 `MD` 设置是否使用 `pbkdf2` 以及 `md` 加密方式， 推荐配置为 `TRUE` 和 `sha256`
+3. 可以使用官方 Docker 镜像 [`fantablade/frontd`](https://hub.docker.com/r/fantablade/frontd)
 
 启动命令范例如下：
 
@@ -71,14 +72,14 @@ sudo docker run -p 4043:4043 -e "SECRET=SomePassphrase" --name frontd fantablade
      * 可以使用[在线生成](https://lastpass.com/generatepassword.php)
 2. 使用上述 Secret Passphrase 部署服务端
 3. 使用 AES 算法加密文本格式的后端地址，生成 base64 编码的密文。可以使用[在线工具](http://tool.oschina.net/encrypt)生成密文 。也可以使用 `openssl` 命令行如 `echo -n "127.0.0.1:62863" | openssl enc -e -aes-256-cbc -a -salt -k "p0S8rX680*48"` 生成密文。
-    * 注意！`Openssl`在`1.1.0c` 版本之后，默认的密钥生成算法改为`sha256sum`，但为兼容考虑，frontd依然使用`md5sum`。所以，在使用高于`1.1.0c`版本的`Openssl`生成加密地址时需要指定`-md md5`参数，例如
+    * 注意！`Openssl`在`1.1.0c`版本之后，默认的密钥生成算法改为`sha256sum`，但为兼容考虑，`frontd`默认使用`md5sum`。在使用高于`1.1.0c`版本的`Openssl`生成加密地址时，需要指定与启动项目时`MD`环境变量配置一致的`-md`参数，例如
 
         ```shell
         echo -n "127.0.0.1:62863" | openssl enc -e -aes-256-cbc -md md5 -a -salt -k "p0S8rX680*48"
         ```
 
     * 例：当后端地址为 `127.0.0.1:62863` 时，如 Passphrase=p0S8rX680*48 ，
-    密文结果应类似 `U2FsdGVkX19KIJ9OQJKT/yHGMrS+5SsBAAjetomptQ0=`  
+    密文结果应类似 `U2FsdGVkX19KIJ9OQJKT/yHGMrS+5SsBAAjetomptQ0=`
     _注：上述方式都会使用随机Salt——这也是建议的方式。其结果是每次加密得出的密文结果并不一样，但并不会影响解密_
 4. `frontd` 同时支持多种连接建立方式
     * TCP网关模式-Base64密文
